@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Demo de detección de toxicidad (replica)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; max-width:1000px; margin:auto; }
+    table { border-collapse: collapse; width:100%; margin-top:20px; }
+    th, td { border:1px solid #ddd; padding:10px; text-align:left; }
+    th { background:#f5f5f5; }
+    tr:nth-child(odd) td { background:#fafafa; }
+    .controls { margin-top:20px; display:flex; gap:10px; align-items:center; }
+    input[type="text"]{ flex:1; padding:8px; font-size:1rem; }
+    button { padding:8px 14px; font-size:1rem; cursor:pointer; }
+    .true { color: #c62828; font-weight:700; } /* rojo para true */
+    .false { color: #333; opacity:0.7; }
+    label { font-size:0.9rem }
+  </style>
+</head>
+<body>
+  <h2>Detector de toxicidad</h2>
+  <div class="controls">
+    <input id="inputText" type="text" placeholder="i.e. 'you suck' — escribe aquí..." />
+    <button id="classifyBtn">Clasificar</button>
+    <label style="margin-left:10px;">Umbral: <input id="threshold" type="number" min="0" max="1" step="0.01" value="0.85" style="width:70px"/></label>
+  </div>
+
+  <table id="resultsTable" aria-live="polite">
+    <thead>
+      <tr>
+        <th>texto</th>
+        <th>identity attack</th>
+        <th>insult</th>
+        <th>obscene</th>
+        <th>severe toxicity</th>
+        <th>sexual explicit</th>
+        <th>threat</th>
+        <th>toxicity</th>
+      </tr>
+    </thead>
+    <tbody>
+      <!-- filas nuevas aquí -->
+    </tbody>
+  </table>
+
+  <!-- Carga de TensorFlow.js y del paquete toxicity desde CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/toxicity"></script>
+
+  <script>
+    // Labels esperadas (orden visual de la tabla)
+    const LABELS = [
+      'identity_attack',
+      'insult',
+      'obscene',
+      'severe_toxicity',
+      'sexual_explicit',
+      'threat',
+      'toxicity'
+    ];
+
+    let model = null;
+    const inputEl = document.getElementById('inputText');
+    const btn = document.getElementById('classifyBtn');
+    const tbody = document.querySelector('#resultsTable tbody');
+    const thresholdEl = document.getElementById('threshold');
+
+    async function loadModel() {
+      const threshold = Number(thresholdEl.value) || 0.85;
+      // carga el modelo con el umbral (probabilidad mínima para considerar 'match')
+      model = await toxicity.load(threshold);
+      console.log('Modelo cargado con threshold =', threshold);
+      btn.disabled = false;
+    }
+
+    // carga inicial
+    btn.disabled = true;
+    loadModel();
+
+    // Si el usuario cambia el umbral, recargar el modelo para que use el nuevo threshold.
+    thresholdEl.addEventListener('change', async () => {
+      btn.disabled = true;
+      model = null;
+      await loadModel();
+    });
+
+    btn.addEventListener('click', async () => {
+      const text = inputEl.value.trim();
+      if (!text) return alert('Escribe algo para clasificar.');
+      if (!model) return alert('El modelo aún no está listo. Espera un momento.');
+
+      // Clasificar. model.classify acepta array de textos.
+      const predictions = await model.classify([text]);
+
+      // predictions es un array de objetos con structure: {label, results: [{ probabilities, match }], ...}
+      // Construimos un diccionario label -> boolean
+      const resultMap = {};
+      for (const p of predictions) {
+        // cada results corresponde al texto index 0
+        const match = p.results && p.results[0] && p.results[0].match ? true : false;
+        resultMap[p.label] = match;
+      }
+
+      // Añadir fila a la tabla
+      const tr = document.createElement('tr');
+      // columna de texto (escape simple)
+      const tdText = document.createElement('td');
+      tdText.textContent = text;
+      tr.appendChild(tdText);
+
+      // añadir columnas en el orden LABELS
+      for (const label of LABELS) {
+        const td = document.createElement('td');
+        const val = !!resultMap[label];
+        td.textContent = val ? 'true' : 'false';
+        td.className = val ? 'true' : 'false';
+        tr.appendChild(td);
+      }
+
+      // insertar al inicio (opcional) o al final
+      tbody.insertBefore(tr, tbody.firstChild);
+
+      // limpiar input (opcional)
+      inputEl.value = '';
+    });
+  </script>
+</body>
+</html>
